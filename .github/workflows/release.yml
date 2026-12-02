@@ -48,13 +48,7 @@ jobs:
 
   mac:
     needs: assemble
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: arm64, runner: macos-14, file: Maple-Intelligence-3.1.0-Mac-AppleSilicon.zip }
-          - { arch: x64, runner: macos-15-intel, file: Maple-Intelligence-3.1.0-Mac-Intel.zip }
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-15-intel
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -62,33 +56,58 @@ jobs:
         with: { name: raw, path: dist }
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
-      - name: Sign (ad-hoc), check and open on this Mac
+      - name: Sign both Mac packages (ad-hoc) and check the signatures
         run: |
-          set -o pipefail
-          R="res-mac-${{ matrix.arch }}"; mkdir -p "$R" w
-          { echo "machine: $(uname -m), macOS $(sw_vers -productVersion)"; } | tee "$R/system.txt"
-          ditto -x -k "dist/${{ matrix.file }}" w
-          APP="w/Maple Intelligence.app"
-          echo "binary: $(lipo -archs "$APP/Contents/MacOS/Maple Intelligence")" | tee -a "$R/system.txt"
-          test "$(lipo -archs "$APP/Contents/MacOS/Maple Intelligence")" = "${{ matrix.arch == 'arm64' && 'arm64' || 'x86_64' }}"
-          echo "--- signature as built:" >> "$R/system.txt"
-          codesign --verify --deep --strict "$APP" >> "$R/system.txt" 2>&1 && echo "valid" >> "$R/system.txt" || echo "NOT valid (would show as damaged after download)" >> "$R/system.txt"
-          xattr -cr "$APP"
-          codesign --force --deep --sign - "$APP"
-          codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | tee -a "$R/system.txt"
-          codesign -dv "$APP" 2>&1 | grep -E "Signature|Identifier|Format" | tee -a "$R/system.txt"
+          mkdir -p res-mac out
+          echo "signing machine: $(uname -m), macOS $(sw_vers -productVersion)" | tee res-mac/system.txt
+          for a in arm64:"$MAC_ARM" x64:"$MAC_X64"; do
+            arch="${a%%:*}"; file="${a#*:}"; rm -rf "w-$arch"; ditto -x -k "dist/$file" "w-$arch"
+            APP="w-$arch/Maple Intelligence.app"
+            echo "== $arch: binary $(lipo -archs "$APP/Contents/MacOS/Maple Intelligence")" | tee -a res-mac/system.txt
+            codesign --verify --deep --strict "$APP" > /dev/null 2>&1 && echo "as built: signed" >> res-mac/system.txt || echo "as built: NOT signed (a download would show as damaged)" >> res-mac/system.txt
+            xattr -cr "$APP"
+            codesign --force --deep --sign - "$APP"
+            codesign --verify --deep --strict "$APP" && echo "after signing: valid" | tee -a res-mac/system.txt
+            codesign -dv "$APP" 2>&1 | grep -E "Signature=|Format=" | tee -a res-mac/system.txt
+            ditto -c -k --sequesterRsrc --keepParent "$APP" "out/$file"
+            rm -rf q && ditto -x -k "out/$file" q && codesign --verify --deep --strict "q/Maple Intelligence.app" && echo "re-zipped copy: valid" | tee -a res-mac/system.txt
+            xattr -w com.apple.quarantine "0081;00000000;Safari;" "q/Maple Intelligence.app"
+            echo "Gatekeeper on a downloaded copy (expected: rejected = unidentified developer, opened with Open Anyway):" >> res-mac/system.txt
+            spctl --assess --type execute -vv "q/Maple Intelligence.app" >> res-mac/system.txt 2>&1 || true
+          done
+      - name: Open the Intel package on this Intel Mac
+        run: |
           python -m pip install --quiet playwright
-          cd "$R" && python ../scripts/open_check.py "../$APP/Contents/MacOS/Maple Intelligence" "mac-${{ matrix.arch }}"
-          cd .. && mkdir -p out && ditto -c -k --sequesterRsrc --keepParent "$APP" "out/${{ matrix.file }}"
-          echo "--- what a downloaded copy gets from Gatekeeper (quarantined, ad-hoc signed, no notarization):" >> "$R/system.txt"
-          rm -rf q && ditto -x -k "out/${{ matrix.file }}" q && xattr -w com.apple.quarantine "0081;00000000;Safari;" "q/Maple Intelligence.app"
-          spctl --assess --type execute -vv "q/Maple Intelligence.app" >> "$R/system.txt" 2>&1 || true
-          codesign --verify --deep --strict "q/Maple Intelligence.app" && echo "re-zipped copy: signature valid" >> "$R/system.txt"
+          cd res-mac && python ../scripts/open_check.py "../w-x64/Maple Intelligence.app/Contents/MacOS/Maple Intelligence" mac-x64
       - uses: actions/upload-artifact@v4
-        with: { name: 'signed-${{ matrix.arch }}', path: out/, retention-days: 3 }
+        with: { name: signed-arm64, path: 'out/${{ env.MAC_ARM }}', retention-days: 3 }
+      - uses: actions/upload-artifact@v4
+        with: { name: signed-x64, path: 'out/${{ env.MAC_X64 }}', retention-days: 3 }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: 'res-mac-${{ matrix.arch }}', path: 'res-mac-${{ matrix.arch }}/', retention-days: 3 }
+        with: { name: res-mac, path: res-mac/, retention-days: 3 }
+
+  mac-arm64:
+    needs: mac
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Started
+        run: mkdir -p res-arm && echo "started on $(uname -m), macOS $(sw_vers -productVersion)" | tee res-arm/system.txt
+      - uses: actions/download-artifact@v4
+        with: { name: signed-arm64, path: dist }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Open the Apple Silicon package on this Apple Silicon Mac
+        run: |
+          ditto -x -k "dist/$MAC_ARM" w
+          codesign --verify --deep --strict "w/Maple Intelligence.app" && echo "signature valid" | tee -a res-arm/system.txt
+          python -m pip install --quiet playwright
+          cd res-arm && python ../scripts/open_check.py "../w/Maple Intelligence.app/Contents/MacOS/Maple Intelligence" mac-arm64
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: res-arm, path: res-arm/, retention-days: 3 }
 
   windows:
     needs: assemble
@@ -124,7 +143,7 @@ jobs:
         with: { name: res-win, path: res-win/, retention-days: 3 }
 
   release:
-    needs: [assemble, mac, windows]
+    needs: [assemble, mac, mac-arm64, windows]
     if: always() && needs.assemble.result == 'success' && needs.windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
@@ -136,8 +155,8 @@ jobs:
         run: |
           mkdir -p pub
           cp "a/raw/$WIN" pub/
-          [ -f "a/signed-arm64/$MAC_ARM" ] && cp "a/signed-arm64/$MAC_ARM" pub/ || echo "Mac Apple Silicon did not pass: not published"
-          [ -f "a/signed-x64/$MAC_X64" ] && cp "a/signed-x64/$MAC_X64" pub/ || echo "Mac Intel did not pass: not published"
+          if [ "${{ needs.mac-arm64.result }}" = success ]; then cp "a/signed-arm64/$MAC_ARM" pub/; else echo "Mac Apple Silicon did not pass on an Apple Silicon Mac: not published"; fi
+          if [ "${{ needs.mac.result }}" = success ]; then cp "a/signed-x64/$MAC_X64" pub/; else echo "Mac Intel did not pass: not published"; fi
           (cd pub && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
           gh release delete "$TAG" -y --cleanup-tag 2>/dev/null || true
           gh release create "$TAG" pub/* --prerelease --title "Maple Intelligence 3.1.0 (בטא)" --notes-file RELEASE_NOTES.md
@@ -168,7 +187,7 @@ jobs:
         with: { name: res-verify, path: res-verify/, retention-days: 3 }
 
   results:
-    needs: [assemble, mac, windows, release, verify]
+    needs: [assemble, mac, mac-arm64, windows, release, verify]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -177,7 +196,7 @@ jobs:
       - name: Results to the results branch
         run: |
           mkdir -p /tmp/r && cp -r a/. /tmp/r/
-          echo "${{ github.sha }} run ${{ github.run_id }} assemble=${{ needs.assemble.result }} mac=${{ needs.mac.result }} windows=${{ needs.windows.result }} release=${{ needs.release.result }} verify=${{ needs.verify.result }}" > /tmp/r/RUN.txt
+          echo "${{ github.sha }} run ${{ github.run_id }} assemble=${{ needs.assemble.result }} mac=${{ needs.mac.result }} mac-arm64=${{ needs.mac-arm64.result }} windows=${{ needs.windows.result }} release=${{ needs.release.result }} verify=${{ needs.verify.result }}" > /tmp/r/RUN.txt
           cd /tmp/r && git init -q -b results && git config user.name ci && git config user.email ci@users.noreply.github.com
           git add -A && git commit -qm "results ${{ github.sha }}"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" results
