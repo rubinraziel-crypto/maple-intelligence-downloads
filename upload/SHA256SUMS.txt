@@ -1,0 +1,3 @@
+72288f7dbda70871f85c83864ff809144d757fb7a02af23b82f8f40d7dfbdde1  Maple-Intelligence-3.1.0-Windows-x64-Setup.exe
+f91598a79e8dca85815760dcb3f21f99dc66f211a0d5cbec539f692d1755f8a7  Maple-Intelligence-3.1.0-Mac-AppleSilicon.zip
+975025df10572e0acc19e2691beeb156213cee9ac5da51cdd49c9391007039d0  Maple-Intelligence-3.1.0-Mac-Intel.zip
