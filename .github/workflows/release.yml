@@ -1,0 +1,181 @@
+# Maple Intelligence public beta downloads.
+# A push to the "upload" branch (the installers in parts + their SHA-256) runs, in order:
+#   assemble  – put the files together, check SHA-256, scan every package for keys, Admin code and personal data
+#   mac       – on a real Apple Silicon Mac and a real Intel Mac (GitHub): ad-hoc signature (no Apple account,
+#               no certificate, free), check the signature, open the app, check the activation screen
+#   windows   – on a real Windows PC (GitHub): silent install, open, activation screen, uninstall
+#   release   – publish the packages that passed as the GitHub release v3.1.0-beta (marked pre-release)
+#   verify    – download every published file anonymously, as a player would, and compare SHA-256
+# Results go to the "results" branch. Nothing here asks anyone to turn off Gatekeeper, SmartScreen or antivirus.
+name: Publish beta downloads
+on:
+  push:
+    branches: [upload]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: { group: release, cancel-in-progress: false }
+env:
+  TAG: v3.1.0-beta
+  WIN: Maple-Intelligence-3.1.0-Windows-x64-Setup.exe
+  MAC_ARM: Maple-Intelligence-3.1.0-Mac-AppleSilicon.zip
+  MAC_X64: Maple-Intelligence-3.1.0-Mac-Intel.zip
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Put the files together and check SHA-256
+        run: |
+          mkdir -p dist res
+          for f in "$WIN" "$MAC_ARM" "$MAC_X64"; do cat upload/"$f".part* > dist/"$f"; done
+          (cd dist && sha256sum -c ../upload/SHA256SUMS.txt) | tee res/assemble.txt
+      - name: Scan the packages
+        run: |
+          set -o pipefail
+          mkdir -p x/win x/arm x/x64
+          7z x -y -ox/win "dist/$WIN" > /dev/null
+          unzip -q "dist/$MAC_ARM" -d x/arm
+          unzip -q "dist/$MAC_X64" -d x/x64
+          { python3 scripts/scan.py "x/win/resources/app.asar" windows && python3 scripts/scan.py "x/arm/Maple Intelligence.app/Contents/Resources/app.asar" mac-arm64 && python3 scripts/scan.py "x/x64/Maple Intelligence.app/Contents/Resources/app.asar" mac-x64; } 2>&1 | tee res/scan.txt
+      - uses: actions/upload-artifact@v4
+        with: { name: raw, path: dist/, retention-days: 3 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: res-assemble, path: res/, retention-days: 3 }
+
+  mac:
+    needs: assemble
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-15, file: Maple-Intelligence-3.1.0-Mac-AppleSilicon.zip }
+          - { arch: x64, runner: macos-15-intel, file: Maple-Intelligence-3.1.0-Mac-Intel.zip }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: raw, path: dist }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Sign (ad-hoc), check and open on this Mac
+        run: |
+          set -o pipefail
+          R="res-mac-${{ matrix.arch }}"; mkdir -p "$R" w
+          { echo "machine: $(uname -m), macOS $(sw_vers -productVersion)"; } | tee "$R/system.txt"
+          ditto -x -k "dist/${{ matrix.file }}" w
+          APP="w/Maple Intelligence.app"
+          echo "binary: $(lipo -archs "$APP/Contents/MacOS/Maple Intelligence")" | tee -a "$R/system.txt"
+          test "$(lipo -archs "$APP/Contents/MacOS/Maple Intelligence")" = "${{ matrix.arch == 'arm64' && 'arm64' || 'x86_64' }}"
+          echo "--- signature as built:" >> "$R/system.txt"
+          codesign --verify --deep --strict "$APP" >> "$R/system.txt" 2>&1 && echo "valid" >> "$R/system.txt" || echo "NOT valid (would show as damaged after download)" >> "$R/system.txt"
+          xattr -cr "$APP"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP" 2>&1 | tee -a "$R/system.txt"
+          codesign -dv "$APP" 2>&1 | grep -E "Signature|Identifier|Format" | tee -a "$R/system.txt"
+          python -m pip install --quiet playwright
+          cd "$R" && python ../scripts/open_check.py "../$APP/Contents/MacOS/Maple Intelligence" "mac-${{ matrix.arch }}"
+          cd .. && mkdir -p out && ditto -c -k --sequesterRsrc --keepParent "$APP" "out/${{ matrix.file }}"
+          echo "--- what a downloaded copy gets from Gatekeeper (quarantined, ad-hoc signed, no notarization):" >> "$R/system.txt"
+          rm -rf q && ditto -x -k "out/${{ matrix.file }}" q && xattr -w com.apple.quarantine "0081;00000000;Safari;" "q/Maple Intelligence.app"
+          spctl --assess --type execute -vv "q/Maple Intelligence.app" >> "$R/system.txt" 2>&1 || true
+          codesign --verify --deep --strict "q/Maple Intelligence.app" && echo "re-zipped copy: signature valid" >> "$R/system.txt"
+      - uses: actions/upload-artifact@v4
+        with: { name: 'signed-${{ matrix.arch }}', path: out/, retention-days: 3 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'res-mac-${{ matrix.arch }}', path: 'res-mac-${{ matrix.arch }}/', retention-days: 3 }
+
+  windows:
+    needs: assemble
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: raw, path: dist }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Install, open, uninstall
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force res-win | Out-Null
+          python -m pip install --quiet playwright
+          $p = Start-Process -FilePath "dist\$env:WIN" -ArgumentList '/S' -Wait -PassThru
+          "install exit: $($p.ExitCode)" | Tee-Object -Append res-win\system.txt
+          $exe = "$env:LOCALAPPDATA\Programs\Maple Intelligence\Maple Intelligence.exe"
+          "installed: $(Test-Path $exe)" | Tee-Object -Append res-win\system.txt
+          "start menu: $(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Maple Intelligence\Maple Intelligence.lnk")" | Tee-Object -Append res-win\system.txt
+          Push-Location res-win
+          python ..\scripts\open_check.py $exe windows
+          $open = $LASTEXITCODE
+          Pop-Location
+          Get-Process "Maple Intelligence" -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 3
+          $u = Start-Process -FilePath "$env:LOCALAPPDATA\Programs\Maple Intelligence\Uninstall Maple Intelligence.exe" -ArgumentList '/S' -Wait -PassThru
+          Start-Sleep 8
+          "uninstall exit: $($u.ExitCode), program removed: $(-not (Test-Path $exe))" | Tee-Object -Append res-win\system.txt
+          if ($open -ne 0 -or (Test-Path $exe)) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: res-win, path: res-win/, retention-days: 3 }
+
+  release:
+    needs: [assemble, mac, windows]
+    if: always() && needs.assemble.result == 'success' && needs.windows.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: a }
+      - name: Publish the packages that passed
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          mkdir -p pub
+          cp "a/raw/$WIN" pub/
+          [ -f "a/signed-arm64/$MAC_ARM" ] && cp "a/signed-arm64/$MAC_ARM" pub/ || echo "Mac Apple Silicon did not pass: not published"
+          [ -f "a/signed-x64/$MAC_X64" ] && cp "a/signed-x64/$MAC_X64" pub/ || echo "Mac Intel did not pass: not published"
+          (cd pub && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          gh release delete "$TAG" -y --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" pub/* --prerelease --title "Maple Intelligence 3.1.0 (בטא)" --notes-file RELEASE_NOTES.md
+      - uses: actions/upload-artifact@v4
+        with: { name: res-release, path: pub/SHA256SUMS.txt, retention-days: 3 }
+
+  verify:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: a }
+      - name: Download as a player would (no sign-in) and compare SHA-256
+        run: |
+          mkdir -p res-verify && cd res-verify
+          cp ../a/res-release/SHA256SUMS.txt expected.txt
+          while read -r sum name; do
+            url="https://github.com/${{ github.repository }}/releases/download/$TAG/$name"
+            code=$(curl -sSL -o "$name" -w '%{http_code}' "$url")
+            got=$(sha256sum "$name" | cut -d' ' -f1); size=$(stat -c %s "$name")
+            echo "$name http=$code size=$size sha=$([ "$got" = "$sum" ] && echo OK || echo MISMATCH)" | tee -a verify.txt
+            rm -f "$name"
+          done < expected.txt
+          ! grep -q -E "MISMATCH|http=[^2]" verify.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: res-verify, path: res-verify/, retention-days: 3 }
+
+  results:
+    needs: [assemble, mac, windows, release, verify]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: a, pattern: 'res-*' }
+      - name: Results to the results branch
+        run: |
+          mkdir -p /tmp/r && cp -r a/. /tmp/r/
+          echo "${{ github.sha }} run ${{ github.run_id }} assemble=${{ needs.assemble.result }} mac=${{ needs.mac.result }} windows=${{ needs.windows.result }} release=${{ needs.release.result }} verify=${{ needs.verify.result }}" > /tmp/r/RUN.txt
+          cd /tmp/r && git init -q -b results && git config user.name ci && git config user.email ci@users.noreply.github.com
+          git add -A && git commit -qm "results ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" results
