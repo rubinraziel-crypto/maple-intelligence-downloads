@@ -1,0 +1,9 @@
+{
+ "opens": true,
+ "seconds to window": 7.9,
+ "activation screen": true,
+ "MI- request code": true,
+ "no tracking without activation": true,
+ "platform": "darwin",
+ "same code after restart": true
+}

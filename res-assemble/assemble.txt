@@ -1,0 +1,3 @@
+Maple-Intelligence-3.1.0-Windows-x64-Setup.exe: OK
+Maple-Intelligence-3.1.0-Mac-AppleSilicon.zip: OK
+Maple-Intelligence-3.1.0-Mac-Intel.zip: OK

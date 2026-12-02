@@ -1,0 +1,17 @@
+signing machine: x86_64, macOS 15.7.9
+== arm64: binary arm64
+as built: NOT signed (a download would show as damaged)
+after signing: valid
+Format=app bundle with Mach-O thin (arm64)
+Signature=adhoc
+re-zipped copy: valid
+Gatekeeper on a downloaded copy (expected: rejected = unidentified developer, opened with Open Anyway):
+q/Maple Intelligence.app: rejected
+== x64: binary x86_64
+as built: NOT signed (a download would show as damaged)
+after signing: valid
+Format=app bundle with Mach-O thin (x86_64)
+Signature=adhoc
+re-zipped copy: valid
+Gatekeeper on a downloaded copy (expected: rejected = unidentified developer, opened with Open Anyway):
+q/Maple Intelligence.app: rejected

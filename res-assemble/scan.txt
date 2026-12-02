@@ -1,0 +1,21 @@
+PASS windows version 3.1.0
+PASS windows friends edition
+PASS windows no private key
+PASS windows no Admin signing code
+PASS windows no test key
+PASS windows no personal data
+PASS windows no game screenshots or character data
+PASS mac-arm64 version 3.1.0
+PASS mac-arm64 friends edition
+PASS mac-arm64 no private key
+PASS mac-arm64 no Admin signing code
+PASS mac-arm64 no test key
+PASS mac-arm64 no personal data
+PASS mac-arm64 no game screenshots or character data
+PASS mac-x64 version 3.1.0
+PASS mac-x64 friends edition
+PASS mac-x64 no private key
+PASS mac-x64 no Admin signing code
+PASS mac-x64 no test key
+PASS mac-x64 no personal data
+PASS mac-x64 no game screenshots or character data

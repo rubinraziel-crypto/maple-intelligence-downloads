@@ -1,0 +1,4 @@
+install exit: 0
+installed: True
+start menu: True
+uninstall exit: 0, program removed: True

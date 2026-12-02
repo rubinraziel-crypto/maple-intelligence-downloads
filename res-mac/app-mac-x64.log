@@ -1,0 +1,27 @@
+
+DevTools listening on ws://127.0.0.1:9511/devtools/browser/5cf3c92b-7272-4fcf-b49d-52e0f3a1e4c2
+[4242:1202/150014.162747:ERROR:ui/gl/gl_display.cc:648] Initialization of all (1) EGL display types failed.
+[4242:1202/150014.163316:ERROR:ui/gl/init/gl_initializer_mac.cc:127] GLDisplayEGL::Initialize failed.
+[4242:1202/150014.163355:ERROR:ui/gl/gl_display.cc:648] Initialization of all (1) EGL display types failed.
+[4242:1202/150014.163374:ERROR:ui/gl/init/gl_initializer_mac.cc:127] GLDisplayEGL::Initialize failed.
+[4242:1202/150014.553076:ERROR:components/viz/service/main/viz_main_impl.cc:192] Exiting GPU process due to errors during initialization
+2026-12-02 15:00:18.149 Maple Intelligence Helper[4249:15491] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+2026-12-02 15:00:18.149 Maple Intelligence Helper[4249:15497] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+2026-12-02 15:00:18.158 Maple Intelligence Helper[4249:15491] XPC error for connection com.apple.backupd.sandbox.xpc: Connection invalid
+[4418:1202/150018.556267:ERROR:ui/gl/gl_display.cc:648] Initialization of all (1) EGL display types failed.
+[4418:1202/150018.557288:ERROR:ui/gl/init/gl_initializer_mac.cc:127] GLDisplayEGL::Initialize failed.
+[4418:1202/150018.557351:ERROR:ui/gl/gl_display.cc:648] Initialization of all (1) EGL display types failed.
+[4418:1202/150018.557379:ERROR:ui/gl/init/gl_initializer_mac.cc:127] GLDisplayEGL::Initialize failed.
+[4418:1202/150018.806204:ERROR:components/viz/service/main/viz_main_impl.cc:192] Exiting GPU process due to errors during initialization
+
+DevTools listening on ws://127.0.0.1:9512/devtools/browser/00e82935-cd14-4ab1-8dba-9dc8f805b832
+[4474:1202/150026.002467:ERROR:ui/gl/gl_display.cc:648] Initialization of all (1) EGL display types failed.
+[4474:1202/150026.003147:ERROR:ui/gl/init/gl_initializer_mac.cc:127] GLDisplayEGL::Initialize failed.
+[4474:1202/150026.003193:ERROR:ui/gl/gl_display.cc:648] Initialization of all (1) EGL display types failed.
+[4474:1202/150026.003221:ERROR:ui/gl/init/gl_initializer_mac.cc:127] GLDisplayEGL::Initialize failed.
+[4474:1202/150026.237993:ERROR:components/viz/service/main/viz_main_impl.cc:192] Exiting GPU process due to errors during initialization
+[4483:1202/150026.824111:ERROR:ui/gl/gl_display.cc:648] Initialization of all (1) EGL display types failed.
+[4483:1202/150026.824969:ERROR:ui/gl/init/gl_initializer_mac.cc:127] GLDisplayEGL::Initialize failed.
+[4483:1202/150026.825039:ERROR:ui/gl/gl_display.cc:648] Initialization of all (1) EGL display types failed.
+[4483:1202/150026.825079:ERROR:ui/gl/init/gl_initializer_mac.cc:127] GLDisplayEGL::Initialize failed.
+[4483:1202/150027.032176:ERROR:components/viz/service/main/viz_main_impl.cc:192] Exiting GPU process due to errors during initialization

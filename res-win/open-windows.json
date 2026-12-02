@@ -1,0 +1,9 @@
+{
+ "opens": true,
+ "seconds to window": 1.6,
+ "activation screen": true,
+ "MI- request code": true,
+ "no tracking without activation": true,
+ "platform": "win32",
+ "same code after restart": true
+}
