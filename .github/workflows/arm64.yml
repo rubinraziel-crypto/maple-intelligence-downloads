@@ -1,0 +1,74 @@
+# Mac Apple Silicon: signed (ad-hoc) on a Mac, opened on an Apple Silicon Mac, and only then added to the existing
+# release v3.1.0-beta (the other files are not touched). Runs on a push to "arm64-test".
+name: Mac Apple Silicon
+on:
+  push:
+    branches: [arm64-test]
+permissions:
+  contents: write
+env:
+  TAG: v3.1.0-beta
+  MAC_ARM: Maple-Intelligence-3.1.0-Mac-AppleSilicon.zip
+jobs:
+  sign:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p dist out res
+          cat upload/"$MAC_ARM".part* > dist/"$MAC_ARM"
+          (cd dist && grep "$MAC_ARM" ../upload/SHA256SUMS.txt | shasum -a 256 -c -) | tee res/sign.txt
+          ditto -x -k "dist/$MAC_ARM" w; APP="w/Maple Intelligence.app"
+          xattr -cr "$APP"; codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict "$APP" && echo "signature valid" | tee -a res/sign.txt
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "out/$MAC_ARM"
+      - uses: actions/upload-artifact@v4
+        with: { name: signed, path: 'out/${{ env.MAC_ARM }}', retention-days: 3 }
+  test:
+    needs: sign
+    strategy:
+      fail-fast: false
+      matrix: { runner: [macos-14, macos-15, macos-latest] }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: signed, path: dist }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: |
+          mkdir -p res && echo "on $(uname -m), macOS $(sw_vers -productVersion)" | tee res/system.txt
+          test "$(uname -m)" = arm64
+          ditto -x -k "dist/$MAC_ARM" w
+          codesign --verify --deep --strict "w/Maple Intelligence.app" && echo "signature valid" | tee -a res/system.txt
+          python -m pip install --quiet playwright
+          cd res && python ../scripts/open_check.py "../w/Maple Intelligence.app/Contents/MacOS/Maple Intelligence" mac-arm64
+          touch ok
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'res-${{ matrix.runner }}', path: res/, retention-days: 3 }
+  publish:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: a }
+      - name: Add to the release only if it opened on an Apple Silicon Mac
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          ls a/*/ok 2>/dev/null | head -1 | grep -q ok || { echo "did not open on any Apple Silicon Mac: not published" | tee a/publish.txt; exit 0; }
+          gh release upload "$TAG" "a/signed/$MAC_ARM" --clobber -R "${{ github.repository }}"
+          mkdir s && cd s
+          for n in $(gh release view "$TAG" -R "${{ github.repository }}" --json assets -q '.assets[].name' | grep -v SHA256SUMS); do curl -sSL -o "$n" "https://github.com/${{ github.repository }}/releases/download/$TAG/$n"; done
+          sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt | tee ../a/publish.txt
+          gh release upload "$TAG" SHA256SUMS.txt --clobber -R "${{ github.repository }}"
+          curl -sSL -o check.zip "https://github.com/${{ github.repository }}/releases/download/$TAG/$MAC_ARM"
+          echo "anonymous download: $(sha256sum check.zip | cut -d' ' -f1)" | tee -a ../a/publish.txt
+      - name: Results
+        if: always()
+        run: |
+          mkdir -p /tmp/r && cp -r a/. /tmp/r/ && rm -f "/tmp/r/signed/$MAC_ARM"
+          cd /tmp/r && git init -q -b results-arm64 && git config user.name ci && git config user.email ci@users.noreply.github.com
+          git add -A && git commit -qm "arm64 results" && git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" results-arm64
